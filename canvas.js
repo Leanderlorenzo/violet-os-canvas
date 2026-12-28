@@ -171,14 +171,18 @@ const toy = (f) => {
 }
 
 /* ---------------------------------------------------------------- begin */
+let put = []
 const begin = () => {
   measure(); const s = $(location.hash && /^#[\w-]+$/.test(location.hash) ? location.hash : '#none')
-  if (!small.matches) { const [x, y, z] = s?.matches('section') ? place(s) : [opens()[0], 0, opens()[1]], top = s?.matches('section') ? H / 2 - y * z : Math.max(24, H * .03); at.z = z; at.x = W / 2 - x * z; at.y = top; lay() }
+  if (!small.matches) { const [x, y, z] = s?.matches('section') ? place(s) : [opens()[0], 0, opens()[1]], top = s?.matches('section') ? H / 2 - y * z : Math.max(24, H * .03); at.z = z; at.x = W / 2 - x * z; at.y = top; lay(); put = [at.x, at.y, at.z] }
   world.classList.add('there'); sight(); says()
 }
+function settle() { here = -1; if (!small.matches && put[0] === at.x && put[1] === at.y && put[2] === at.z) return begin(); measure(); sight(); says() }
 let was = small.matches
 addEventListener('resize', () => { const c = [(W / 2 - at.x) / at.z, (H / 2 - at.y) / at.z], z0 = full(); measure(); if (was !== small.matches) { was = small.matches; here = -1; return begin() } if (!small.matches) { at.z = clamp(at.z * full() / z0, least(), 2.4); at.x = W / 2 - c[0] * at.z; at.y = H / 2 - c[1] * at.z; hold(); lay() } here = -1; sight(); says() })
 addEventListener('scroll', () => { if (small.matches) sees() }, { passive: true, capture: true }); let end = 0; addEventListener('scroll', () => { clearTimeout(end); end = setTimeout(() => { sight(); says() }, 160) }, { passive: true, capture: true })
 document.addEventListener('visibilitychange', sight); calm.addEventListener?.('change', sight)
-begin(); figures.forEach((f) => f.e.matches('.toy') && toy(f)); sight(); document.fonts?.ready.then(() => { measure(); here = -1; sight(); says() })
+begin(); figures.forEach((f) => f.e.matches('.toy') && toy(f)); sight(); document.fonts?.ready.then(settle)
+// (its letters and the row of signs come a moment later and make Home higher; all under it then stands lower. As long as nobody has moved the page it is laid once more)
+const settled = new ResizeObserver(settle); sections.forEach((s) => settled.observe(s))
 }
