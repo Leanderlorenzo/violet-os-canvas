@@ -42,6 +42,9 @@ const tick = (now) => {
 }
 const go = () => { if (!raf) { if (!goes && !glide) last = performance.now(); raf = requestAnimationFrame(tick) } }
 const show = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick) } }
+/** A live piece is in the hand as long as it is the near one: then a finger on it is its own, and not the canvas's */
+let had = null, came = null
+const grips = () => { if (near === had) return; if (had?.live) { had.e.classList.remove('held'); window.NEW?.again(had.e) } had = near; if (near?.live) { near.e.classList.add('held'); window.NEW?.lives(near.e) } }
 /** The middle of the glass goes to (cx, cy) of the world, z large */
 const goTo = (cx, cy, z, r = .8) => {
   glide = null; if (calm.matches) { goes = false; at.z = z; at.x = W / 2 - cx * z; at.y = H / 2 - cy * z; return show() }
@@ -51,15 +54,17 @@ const goTo = (cx, cy, z, r = .8) => {
 const zoom = (k, x, y) => { goes = false; glide = null; const z = clamp(at.z * k, least(), 2.4); at.x = x - (x - at.x) * z / at.z; at.y = y - (y - at.y) * z / at.z; at.z = z; near = null; hold(); show() }
 const full = () => clamp((W - Math.max(48, W * .07)) / COL, .22, 1)
 /** The first view: the name, her ring and all of the first section */
-const opens = () => { const e = $('.row', sections[0]), b = e.offsetTop + e.offsetHeight, z = Math.min(full(), (H - foot - Math.max(36, H * .045)) / b); return [COL / 2, z] }
+const opens = () => { const e = $('.nw', sections[0]) || $('.row', sections[0]), b = e.offsetTop + e.offsetHeight, z = Math.min(full(), (H - foot - Math.max(36, H * .045)) / b); return [COL / 2, z] }
 const place = (e) => { const z = full(), top = e.offsetTop; return [e.offsetLeft + COL / 2, top - Math.max(40, H * .06) / z + H / 2 / z, z] }
 const toSection = (e, r) => { near = null; if (e === sections[0]) { if (small.matches) return scrollTo(0, 0); const [x, z] = opens(); return goTo(x, (H / 2 - Math.max(24, H * .03)) / z, z, r) } if (small.matches) return e.scrollIntoView(); goTo(...place(e), r) }
-const toFigure = (f) => { near = f; const w = f.w, h = f.h, z = clamp(Math.min((W - 48) / w, (H - foot - 64) / h), .3, 1.6); goTo(f.x + w / 2, f.y + h / 2 + (foot - 16) / 2 / z, z, .7) }
+const toFigure = (f) => { if (f.live && !near) came = [(W / 2 - at.x) / at.z, (H / 2 - at.y) / at.z, at.z]; near = f; grips(); const w = f.w, h = f.h, z = clamp(Math.min((W - 48) / w, (H - foot - 64) / h), .3, 1.6); goTo(f.x + w / 2, f.y + h / 2 + (foot - 16) / 2 / z, z, .7) }
+/** Away from a piece: to its section, and from a live one to where one was */
+const leads = () => { const f = near; if (f.live && came) { near = null; grips(); goTo(...came, .7) } else toSection(f.section, .7) }
 
 /* ---------------------------------------------------------------- films: those in sight run, those near are fetched, those far away are let go of */
 const measure = () => {
   W = innerWidth; H = innerHeight; high = world.offsetHeight; wide = world.offsetWidth
-  figures = $$('figure, .ring').map((e) => { const old = e._f || {}, g = e.matches('.ring') ? e : $('.gl', e); return (e._f = Object.assign(old, { e, g, x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight, film: e.dataset.v, section: e.closest('section') })) })
+  figures = $$('figure, .ring').map((e) => { const old = e._f || {}, g = e.matches('.ring') ? e : $('.gl', e); return (e._f = Object.assign(old, { e, g, x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight, film: e.dataset.v, live: e.matches('.nw'), section: e.closest('section') })) })
 }
 const night = () => root.classList.contains('night')
 const source = (f) => `v/${f.film}${night() && f.e.hasAttribute('data-n') ? '-night' : ''}.mp4`
@@ -80,16 +85,18 @@ const pictures = (f) => { // (the sheet with a section's pictures, and what stan
   const d = f.e.dataset; if (d.s) { const src = night() && d.sn ? d.sn : d.s; let im = $('img', f.g); if (!im) { im = new Image(); im.alt = ''; im.decoding = 'async'; im.draggable = false; im.addEventListener('load', () => f.g.classList.add('runs')); f.g.append(im) } if (im.getAttribute('src') !== src) im.src = src } }
 let seen = 0
 const sight = () => {
-  seen = performance.now(); const page = small.matches, run = []
+  seen = performance.now(); grips(); const page = small.matches, run = []; let some = false
   for (const f of figures) {
     let x, y, w, h; if (page) { const r = f.e.getBoundingClientRect(); x = r.left; y = r.top; w = r.width; h = r.height } else { x = at.x + f.x * at.z; y = at.y + f.y * at.z; w = f.w * at.z; h = f.h * at.z }
     const beside = Math.max(-(x + w), x - W, 0), over = Math.max(-(y + h), y - H, 0), far = Math.max(beside, over)
     if (far < 900) pictures(f)
     f.on = beside === 0 && over === 0; f.toy?.(f.on && w > 90)
+    if (f.live) { if (f.on && w > 70) { some = true; window.NEW?.lives(f.e) } continue }
     if (!f.film) continue
     if (f.on && w > 84 && !document.hidden) run.push([Math.hypot(x + w / 2 - W / 2, y + h / 2 - H / 2), f]); else stops(f, far > 700 || w < 60)
   }
   run.sort((a, b) => a[0] - b[0]).forEach(([, f], i) => (i < MOST && (!calm.matches || f === near) ? starts(f) : stops(f)))
+  window.NEW?.wakes(some)
 }
 const sees = () => { if (performance.now() - seen > 140) { sight(); says() } }
 
@@ -113,12 +120,13 @@ $('#night').addEventListener('click', () => { const on = root.classList.toggle('
 const touches = new Map(); let hand = null
 const figureOf = (t) => t.closest?.('figure')?._f
 view.addEventListener('pointerdown', (e) => {
-  if (small.matches || e.button > 1 || e.target.closest('.toy .gl')) return
+  // (the finger that plays in a live piece by itself is not one)
+  if (!e.isTrusted || small.matches || e.button > 1 || e.target.closest('.toy .gl, .held .gl')) return
   touches.set(e.pointerId, [e.clientX, e.clientY]); goes = false; glide = null; hand = { x: e.clientX, y: e.clientY, far: 0, t: performance.now(), vx: 0, vy: 0, on: figureOf(e.target.closest?.('.gl') || view), two: touches.size > 1 ? spread() : null }
 })
 const spread = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 } }
 addEventListener('pointermove', (e) => {
-  if (!hand || !touches.has(e.pointerId)) return; touches.set(e.pointerId, [e.clientX, e.clientY])
+  if (!e.isTrusted || !hand || !touches.has(e.pointerId)) return; touches.set(e.pointerId, [e.clientX, e.clientY])
   if (touches.size > 1) { const s = spread(); if (hand.two) { at.x += s.x - hand.two.x; at.y += s.y - hand.two.y; zoom(s.d / hand.two.d, s.x, s.y) } hand.two = s; hand.far = 99; return }
   const now = performance.now(), dx = e.clientX - hand.x, dy = e.clientY - hand.y, dt = Math.max(.004, (now - hand.t) / 1000); hand.far += Math.hypot(dx, dy); if (hand.far < 5) return
   if (!hand.moved) { hand.moved = true; view.classList.add('holds'); try { view.setPointerCapture(e.pointerId) } catch {} }
@@ -126,24 +134,24 @@ addEventListener('pointermove', (e) => {
 })
 view.addEventListener('scroll', () => { if (!small.matches && (view.scrollLeft || view.scrollTop)) view.scrollTo(0, 0) })
 const lifts = (e) => {
-  if (!touches.delete(e.pointerId) || !hand) return; const h = hand; if (touches.size) { const [q] = touches.values(); hand = { ...h, x: q[0], y: q[1], two: null, vx: 0, vy: 0, t: performance.now() }; return }
+  if (!e.isTrusted || !touches.delete(e.pointerId) || !hand) return; const h = hand; if (touches.size) { const [q] = touches.values(); hand = { ...h, x: q[0], y: q[1], two: null, vx: 0, vy: 0, t: performance.now() }; return }
   hand = null; view.classList.remove('holds')
-  if (h.far < 5 && e.type === 'pointerup') { if (h.on && h.on !== near) toFigure(h.on); else if (near) toSection(near.section, .7); return }
+  if (h.far < 5 && e.type === 'pointerup') { if (h.on && h.on !== near) toFigure(h.on); else if (near) leads(); return }
   if (performance.now() - h.t < 60 && Math.hypot(h.vx, h.vy) > 60) { glide = { x: h.vx, y: h.vy }; go() } else sight()
 }
 addEventListener('pointerup', lifts); addEventListener('pointercancel', lifts)
 view.addEventListener('wheel', (e) => { if (small.matches) return; e.preventDefault(); const k = e.deltaMode ? 24 : 1; if (e.ctrlKey || e.metaKey) return zoom(Math.exp(-clamp(e.deltaY * k, -60, 60) * .01), e.clientX, e.clientY); goes = false; glide = null; near = null; at.x -= (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * k; at.y -= (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * k; hold(); show() }, { passive: false })
 for (const g of ['gesturestart', 'gesturechange']) addEventListener(g, (e) => !small.matches && e.preventDefault())
 addEventListener('keydown', (e) => {
-  if (small.matches || e.metaKey || e.ctrlKey || e.altKey) return; const f = document.activeElement?.closest?.('figure')?._f, far = 160, k = e.key
-  if ((k === 'Enter' || k === ' ') && f) { e.preventDefault(); return f === near ? toSection(f.section, .7) : toFigure(f) }
-  if (k === 'Escape' && near) return toSection(near.section, .7)
+  if (!e.isTrusted || small.matches || had?.live && e.key !== 'Escape' && e.composedPath()[0].closest?.('.host') || e.metaKey || e.ctrlKey || e.altKey) return; const f = document.activeElement?.closest?.('figure')?._f, far = 160, k = e.key
+  if ((k === 'Enter' || k === ' ') && f) { e.preventDefault(); return f === near ? leads() : toFigure(f) }
+  if (k === 'Escape' && near) return leads()
   if (near && (k === 'ArrowRight' || k === 'ArrowLeft')) { const l = figures.filter((q) => q.section), n = l.indexOf(near) + (k === 'ArrowRight' ? 1 : -1); if (l[n]) toFigure(l[n]); return e.preventDefault() }
   const by = { ArrowLeft: [far, 0], ArrowRight: [-far, 0], ArrowUp: [0, far], ArrowDown: [0, -far], PageDown: [0, .8 - H], PageUp: [0, H * .8] }[k]
   if (by) { e.preventDefault(); near = null; const z = at.z, c = goes ? [way.cx.to, way.cy.to] : [(W / 2 - at.x) / z, (H / 2 - at.y) / z]; return goTo(c[0] - by[0] / z, c[1] - by[1] / z, z, .4) }
   if (k === '+' || k === '=') zoom(1.25, W / 2, H / 2); else if (k === '-') zoom(.8, W / 2, H / 2); else if (k === '1') goTo(wide / 2, (high + foot / least() * .8) / 2, least()); else if (k === '0') goTo((W / 2 - at.x) / at.z, (H / 2 - at.y) / at.z, 1)
 })
-view.addEventListener('focusin', (e) => { const f = figureOf(e.target); if (!small.matches && f && !hand && e.target.matches(':focus-visible') && !f.on) toFigure(f) })
+view.addEventListener('focusin', (e) => { const f = figureOf(e.target); if (!small.matches && f && !e.target.matches('.host') && !hand && e.target.matches(':focus-visible') && !f.on) toFigure(f) })
 
 /* ---------------------------------------------------------------- the law of every movement, to be taken hold of */
 const toy = (f) => {
